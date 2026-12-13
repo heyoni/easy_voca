@@ -220,6 +220,10 @@ export default function App() {
   const scriptStatus: ScriptStatus = api.url && api.token ? script : { state: 'none' };
 
   const scriptOutdated = scriptStatus.state === 'outdated';
+  // 비밀번호가 없거나 틀렸으면 비밀번호 화면 (기기마다 처음 한 번)
+  const tokenRejected = scriptStatus.state === 'error' && !!scriptStatus.error?.includes('TOKEN');
+  const needsPassword = !!settings.scriptUrl && (!settings.token || tokenRejected);
+  const locked = needsPassword && tab !== 'settings';
   const ctx: AppCtx = { settings, api, sheets, words, byId, loadSheet, mark, setWordState, scriptOutdated };
 
   return (
@@ -276,7 +280,7 @@ export default function App() {
             에서 방법을 확인해 주세요.
           </div>
         )}
-        {(!settings.scriptUrl || !settings.token) && tab !== 'settings' && (
+        {!settings.scriptUrl && tab !== 'settings' && (
           <div className="notice">
             구글 시트를 쓰려면{' '}
             <button className="link" onClick={() => go('settings')}>
@@ -285,7 +289,12 @@ export default function App() {
             에서 시트 연결(Apps Script)을 먼저 해 주세요.
           </div>
         )}
-        {tab === 'today' && (
+        {locked ? (
+          <Unlock
+            wrong={tokenRejected}
+            onSubmit={(t) => setSettings({ token: t })}
+          />
+        ) : tab === 'today' && (
           <TodayTab
             ctx={ctx}
             startDate={settings.startDate}
@@ -311,12 +320,37 @@ export default function App() {
             goSheets={() => go('sheets')}
           />
         )}
-        {tab === 'sheets' && (
+        {!locked && tab === 'sheets' && (
 <SheetsTab ctx={ctx} setSheets={setSheets} startDate={settings.startDate} />
         )}
-        {tab === 'quiz' && <QuizTab ctx={ctx} startDate={settings.startDate} />}
+        {!locked && tab === 'quiz' && <QuizTab ctx={ctx} startDate={settings.startDate} />}
         {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} script={scriptStatus} checkScript={checkScript} />}
       </main>
     </div>
+  );
+}
+
+/** 비밀번호(Apps Script의 TOKEN) 입력 화면 — 이 기기에 한 번만 저장 */
+function Unlock({ wrong, onSubmit }: { wrong: boolean; onSubmit: (token: string) => void }) {
+  const [value, setValue] = useState('');
+  return (
+    <section className="unlock">
+      <div className="empty-mark">V</div>
+      <h2>비밀번호를 입력해 주세요</h2>
+      <p className="muted">Apps Script 코드의 TOKEN에 적은 비밀번호예요. 이 기기에 한 번만 입력하면 돼요.</p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim()) onSubmit(value.trim());
+        }}
+      >
+        <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="비밀번호" autoComplete="current-password" autoFocus aria-label="비밀번호" />
+        <button className="primary" disabled={!value.trim()}>
+          확인
+        </button>
+      </form>
+      {wrong && <p className="error">비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>}
+    </section>
   );
 }

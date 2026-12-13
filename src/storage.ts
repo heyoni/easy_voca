@@ -31,10 +31,12 @@ export interface Settings {
 export const storage = {
   getSettings: (): Settings => {
     const saved = read<Partial<Settings>>('settings', {});
-    // .env.local 에 적어 둔 연결 정보가 있으면 기본값으로 → 휴대폰에서 따로 입력할 필요 없음
+    // URL은 빌드에 넣어 둔 값(VITE_SCRIPT_URL)을 기본값으로 → 기기마다 입력할 필요 없음
+    // 비밀번호는 배포본에 절대 넣지 않음: .env.local 의 VITE_SCRIPT_TOKEN 은 개발 서버에서만 사용
+    const devToken = import.meta.env.DEV ? (import.meta.env.VITE_SCRIPT_TOKEN ?? '') : '';
     return {
       scriptUrl: saved.scriptUrl || import.meta.env.VITE_SCRIPT_URL || '',
-      token: saved.token || import.meta.env.VITE_SCRIPT_TOKEN || '',
+      token: saved.token || devToken,
       startDate: saved.startDate || todayStr(),
     };
   },

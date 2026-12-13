@@ -250,6 +250,11 @@ button.secondary.big { background: var(--surface); color: var(--text); box-shado
 .word-list.flat .word-row { padding: 12px 0; }
 a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 12px; border-radius: 10px; background: var(--accent-weak); color: var(--accent); font-size: 0.85rem; font-weight: 600; text-decoration: none; }
 .date-input { flex: 0 0 auto; width: auto; }
+.unlock { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 420px; width: 100%; margin: 40px auto 0; text-align: center; }
+.unlock h2 { margin: 8px 0 0; }
+.unlock p { margin: 0; }
+.unlock form { width: 100%; }
+.empty-mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--accent); color: #fff; font-size: 1.8rem; font-weight: 800; box-shadow: var(--shadow-lg); }
 .conn { margin: 0; font-weight: 600; color: var(--muted); }
 .conn.ok { color: var(--ok); }
 .conn.warn { color: var(--warn); }

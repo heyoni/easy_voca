@@ -19,6 +19,7 @@
 3. [구글 시트 연결 (Apps Script)](#3-구글-시트-연결-apps-script)
 4. [연결 정보 저장 (.env.local)](#4-연결-정보-저장-envlocal)
 5. [실행](#5-실행)
+   - [GitHub Pages 배포](#github-pages-배포)
 6. [Day 시트 만들기와 추가](#6-day-시트-만들기와-추가)
 7. [사용법](#7-사용법)
 8. [Apps Script 코드를 바꿨을 때](#8-apps-script-코드를-바꿨을-때)
@@ -75,7 +76,7 @@ VITE_SCRIPT_URL=https://script.google.com/macros/s/…/exec
 VITE_SCRIPT_TOKEN=3번에서-정한-비밀번호
 ```
 
-- 여기에 적어 두면 **휴대폰 등 모든 기기가 별도 설정 없이 바로 연결**됩니다.
+- `.env.local`은 **내 컴퓨터의 개발 서버용**입니다. `VITE_SCRIPT_TOKEN`은 개발 서버에서만 쓰이고 **배포본에는 절대 들어가지 않습니다.**
 - 이 파일은 `.gitignore`에 포함되어 있어 **깃허브에 올라가지 않습니다.**
 - 파일을 수정한 뒤에는 개발 서버를 **다시 켜야** 적용됩니다.
 - `.env.local` 대신 앱의 **설정 탭**에 직접 입력해도 됩니다. 이 경우 해당 브라우저에만 저장됩니다.
@@ -92,7 +93,20 @@ npm run dev:mobile
 
 - `dev:mobile`로 실행하면 터미널에 `Network: http://192.168.x.x:5173` 같은 주소가 표시됩니다. 휴대폰 브라우저에서 이 주소를 열면 됩니다.
 - **처음에는 컴퓨터에서 먼저 열어 주십시오.** 설정 탭에 **"● 연결됨 (스크립트 버전 4)"**이 보이면 정상입니다.
-- 컴퓨터나 개발 서버를 끄면 휴대폰에서도 열리지 않습니다. 밖에서 쓰는 방법은 [추후 업데이트](#11-추후-업데이트-예정)를 참고하십시오.
+- 컴퓨터나 개발 서버를 끄면 휴대폰에서도 열리지 않습니다. 밖에서도 쓰려면 아래 GitHub Pages 배포를 사용합니다.
+
+### GitHub Pages 배포
+
+`main` 브랜치에 올리면 GitHub Actions(`.github/workflows/deploy.yml`)가 자동으로 빌드해서 배포합니다.
+
+- 주소: **https://heyoni.github.io/easy_voca/**
+- **처음 한 번만** Apps Script 웹 앱 URL을 저장소 변수로 등록합니다.
+  - GitHub 저장소 → **Settings → Secrets and variables → Actions → Variables 탭 → New repository variable**
+  - Name: `VITE_SCRIPT_URL`, Value: 웹 앱 URL(`https://script.google.com/macros/s/…/exec`)
+  - 또는 터미널에서 `gh variable set VITE_SCRIPT_URL`을 실행합니다.
+  - 등록 후 **Actions 탭 → Deploy to GitHub Pages → Run workflow**로 다시 배포합니다.
+- **비밀번호(TOKEN)는 등록하지 않습니다.** 배포된 앱을 처음 열면 비밀번호 입력 화면이 나오며, Apps Script 코드의 `TOKEN` 값을 **기기마다 한 번만** 입력하면 해당 기기에 저장됩니다.
+- URL은 공개된 앱 코드에 포함되지만, 비밀번호 없이는 시트에 접근할 수 없습니다. **비밀번호는 길고 추측하기 어렵게** 정하십시오.
 
 ## 6. Day 시트 만들기와 추가
 
@@ -202,11 +216,11 @@ npm run dev:mobile
 
 ## 10. 보안 — 꼭 읽어 주십시오
 
-- 현재는 **로그인 기능이 없습니다.** 앱 주소로 접속한 사람은 **모두 같은 연결**을 사용합니다. 내 시트 목록을 볼 수 있고, 카드를 넘기면 내 시트의 색이 바뀝니다.
-- `.env.local`의 URL과 비밀번호는 **앱 코드 안에 포함됩니다.** 앱 주소에 접속할 수 있는 사람은 이 값을 볼 수 있습니다.
-- 지금처럼 **내 컴퓨터의 개발 서버를 집 Wi-Fi에서만** 사용하는 경우에는 문제가 없습니다.
-  - 카페나 학교처럼 여러 사람이 쓰는 Wi-Fi에서는 `dev:mobile`을 켜 두지 마십시오.
-- **현재 상태로 인터넷에 공개(배포)하면 안 됩니다.** 누구나 내 시트를 보고 수정할 수 있습니다.
+- 시트에 접근하려면 **비밀번호(Apps Script의 `TOKEN`)**가 필요합니다. 배포된 앱에는 비밀번호가 들어 있지 않고, 각 기기에서 직접 입력해야 합니다.
+- 비밀번호를 아는 사람은 **모두 같은 연결**을 사용합니다. 내 시트 목록을 볼 수 있고, 카드를 넘기면 내 시트의 색이 바뀝니다. 각자 다른 시트를 쓰려면 [B안(구글 로그인)](#b-친구들도-각자-쓰기--구글-로그인)이 필요합니다.
+- Apps Script URL은 배포된 앱 코드에 포함되어 누구나 볼 수 있습니다. URL만으로는 시트에 접근할 수 없지만, **비밀번호는 길고 추측하기 어렵게** 정하십시오.
+- `.env.local`의 `VITE_SCRIPT_TOKEN`은 **개발 서버에서만** 쓰이며 배포본에 포함되지 않습니다.
+  - 다만 개발 서버를 `dev:mobile`로 켜면 같은 Wi-Fi의 기기는 비밀번호 없이 연결됩니다. 카페나 학교 Wi-Fi에서는 `dev:mobile`을 켜 두지 마십시오.
 - Apps Script URL과 비밀번호는 다른 사람에게 알려주지 마십시오.
 - 단어장 파일·시트 내용과 `.env.local`은 깃허브에 올라가지 않습니다. `.gitignore`에 `samples/`, `*.xlsx`, `*.pdf`, `*.local` 등이 포함되어 있습니다.
 
@@ -214,13 +228,13 @@ npm run dev:mobile
 
 사용하는 사람과 장소에 따라 아래 중 하나를 선택할 예정입니다.
 
-### A. 밖에서도 혼자 쓰기 — 인터넷 배포 + 기기별 비밀번호
+### A. 밖에서도 혼자 쓰기 — 인터넷 배포 + 기기별 비밀번호 ✅ 적용됨
 
-- GitHub Pages 같은 무료 호스팅에 올려서, **컴퓨터를 꺼도 어디서든** 주소 하나로 열 수 있게 합니다.
-- URL은 앱에 넣되 **비밀번호는 앱 코드에 넣지 않고**, 기기마다 처음 한 번만 입력해 해당 기기에만 저장합니다.
+- GitHub Pages에 배포해서 **컴퓨터를 꺼도 어디서든** 주소 하나로 열 수 있습니다.
+- URL은 앱에 들어가고, **비밀번호는 기기마다 처음 한 번만 입력**합니다.
 - 할 일
-  - [ ] `.env.local`에서 `VITE_SCRIPT_TOKEN`을 빼고, 비밀번호 입력 화면 만들기
-  - [ ] GitHub Pages 배포 설정 (`vite.config.ts`의 `base`, GitHub Actions)
+  - [x] 비밀번호 입력 화면 (배포본에는 비밀번호를 넣지 않음)
+  - [x] GitHub Pages 자동 배포 (`.github/workflows/deploy.yml`, `vite.config.ts`의 `base`)
   - [ ] Apps Script에 요청 횟수 제한 또는 잘못된 비밀번호 잠금 추가
 
 ### B. 친구들도 각자 쓰기 — 구글 로그인
@@ -244,6 +258,7 @@ npm run dev:mobile
 
 ```
 apps-script/Code.gs     구글 쪽 스크립트 (시트 읽기·색칠·메모·공유 설정)
+.github/workflows/      GitHub Pages 자동 배포
 src/
   App.tsx               전체 상태, 시트 저장 대기열, 기기 간 설정 공유, 뒤로가기
   tabs/TodayTab.tsx     오늘(누적복습 계획) · 카드 · 결과
