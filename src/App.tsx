@@ -33,6 +33,8 @@ export interface AppCtx {
   scriptOutdated: boolean;
 }
 
+export type ShareStatus = { state: 'off' | 'ok' | 'error'; at?: number; error?: string };
+
 export type ScriptStatus = { state: 'none' | 'checking' | 'ok' | 'outdated' | 'error'; version?: number; error?: string };
 
 export interface WordState {
@@ -157,18 +159,20 @@ export default function App() {
       setScript({ state: 'error', error: e instanceof Error ? e.message : String(e) });
     }
   }, [api]);
-  // 앱을 열 때, URL/비밀번호를 바꿀 때 자동 확인 + 공유 설정(시트 목록·시작일) 받아오기
+  // 앱을 열 때 · URL/비밀번호를 바꿀 때 · 화면으로 돌아올 때: 연결 확인 + 공유 설정(시트 목록·시작일) 받아오기
   const [shareTick, setShareTick] = useState(0);
+  const [share, setShare] = useState<ShareStatus>({ state: 'off' });
   const synced = useRef(false); // 받아오기 전에는 올리지 않음 (빈 휴대폰 상태로 덮어쓰기 방지)
   const loadSheetRef = useRef(loadSheet);
   useEffect(() => {
     loadSheetRef.current = loadSheet;
   });
+  const pullRef = useRef<() => Promise<void>>(async () => undefined);
   useEffect(() => {
     if (!api.url || !api.token) return;
     let cancelled = false;
     synced.current = false;
-    (async () => {
+    async function pull() {
       let v = 0;
       try {
         v = await pingScript(api);
@@ -178,7 +182,10 @@ export default function App() {
         if (!cancelled) setScript({ state: 'error', error: e instanceof Error ? e.message : String(e) });
         return;
       }
-      if (v < 4) return; // 예전 스크립트는 공유 설정 없음
+      if (v < 4) {
+        setShare({ state: 'off' }); // 예전 스크립트는 공유 설정 없음
+        return;
+      }
       try {
         const remote = await getConfig(api);
         if (cancelled) return;
@@ -192,16 +199,30 @@ export default function App() {
             if (!have.has(x.id)) await loadSheetRef.current(x.id, x.day).catch(() => undefined);
           }
         }
+        setShare({ state: 'ok', at: Date.now() });
         // 구글에 아직 공유 설정이 없으면: 시트가 있는 기기만 올림 (빈 휴대폰이 먼저 열려도 안전)
         if (!remote && storage.getSheets().length === 0) return;
         synced.current = true;
         if (!remote) setShareTick((n) => n + 1);
-      } catch {
-        // 공유 설정을 못 받아도 앱은 그대로 동작
+      } catch (e) {
+        if (!cancelled) setShare({ state: 'error', error: e instanceof Error ? e.message : String(e) });
       }
-    })();
+    }
+    pullRef.current = pull;
+    pull();
+    // 휴대폰에서 앱을 다시 볼 때마다 다른 기기의 변경을 받아옴 (15초에 한 번까지)
+    let last = Date.now();
+    function onVisible() {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 15_000) return;
+      last = Date.now();
+      pull();
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
   }, [api]);
 
@@ -211,7 +232,10 @@ export default function App() {
     if (!synced.current || script.state !== 'ok') return;
     const t = setTimeout(() => {
       const cfg = { startDate: settings.startDate, sheets: sheets.map((s) => ({ id: s.id, day: s.day })), updatedAt: Date.now() };
-      setConfig(api, cfg).catch(() => undefined);
+      setConfig(api, cfg).then(
+        () => setShare({ state: 'ok', at: Date.now() }),
+        (e) => setShare({ state: 'error', error: e instanceof Error ? e.message : String(e) }),
+      );
     }, 1000);
     return () => clearTimeout(t);
     // shareKey가 실제 내용 변화를 나타냄
@@ -273,7 +297,7 @@ export default function App() {
         )}
         {scriptOutdated && settings.scriptUrl && tab !== 'settings' && (
           <div className="notice">
-            Apps Script가 예전 코드예요.{' '}
+            Apps Script가 예전 코드라서 <b>기기 간 공유가 꺼져 있어요.</b>{' '}
             <button className="link" onClick={() => go('settings')}>
               설정
             </button>
@@ -324,7 +348,7 @@ export default function App() {
 <SheetsTab ctx={ctx} setSheets={setSheets} startDate={settings.startDate} />
         )}
         {!locked && tab === 'quiz' && <QuizTab ctx={ctx} startDate={settings.startDate} />}
-        {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} script={scriptStatus} checkScript={checkScript} />}
+        {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} script={scriptStatus} checkScript={checkScript} share={share} syncNow={() => pullRef.current()} />}
       </main>
     </div>
   );

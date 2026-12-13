@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import scriptCode from '../../apps-script/Code.gs?raw';
-import type { ScriptStatus } from '../App';
+import type { ScriptStatus, ShareStatus } from '../App';
 import { SCRIPT_VERSION } from '../sheets';
 import { formatDate, todayStr } from '../schedule';
 import { storage, type Settings } from '../storage';
@@ -10,6 +10,8 @@ interface Props {
   setSettings: (patch: Partial<Settings>) => void;
   script: ScriptStatus;
   checkScript: () => void;
+  share: ShareStatus;
+  syncNow: () => void;
 }
 
 function StatusLine({ script }: { script: ScriptStatus }) {
@@ -31,7 +33,7 @@ function StatusLine({ script }: { script: ScriptStatus }) {
   }
 }
 
-export default function SettingsTab({ settings, setSettings, script, checkScript }: Props) {
+export default function SettingsTab({ settings, setSettings, script, checkScript, share, syncNow }: Props) {
   const [url, setUrl] = useState(settings.scriptUrl);
   const [token, setToken] = useState(settings.token);
   const [saved, setSaved] = useState('');
@@ -63,6 +65,19 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
           <div className="spacer" />
           <button className="small secondary" onClick={checkScript} disabled={script.state === 'checking'}>
             연결 확인
+          </button>
+        </div>
+        <div className="row">
+          <p className={share.state === 'ok' ? 'conn ok' : share.state === 'error' ? 'conn no' : 'conn warn'}>
+            {share.state === 'ok'
+              ? `● 기기 간 공유 켜짐${share.at ? ` (${new Date(share.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 맞춤)` : ''}`
+              : share.state === 'error'
+                ? `● 기기 간 공유 실패: ${share.error}`
+                : '● 기기 간 공유 꺼짐 — 스크립트 버전 4가 필요해요 (아래 "코드 바꾸기")'}
+          </p>
+          <div className="spacer" />
+          <button className="small secondary" onClick={syncNow} disabled={share.state === 'off'}>
+            지금 맞추기
           </button>
         </div>
         <h3>처음 연결할 때</h3>
