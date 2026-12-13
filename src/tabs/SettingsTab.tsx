@@ -82,21 +82,15 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
             연결 확인
           </button>
         </div>
-        <div className="row">
-          <p className={share.state === 'ok' ? 'conn ok' : share.state === 'error' ? 'conn no' : 'conn warn'}>
-            {share.state === 'ok'
-              ? `● 기기 간 공유 켜짐${share.at ? ` (${new Date(share.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 맞춤)` : ''}`
-              : share.state === 'error'
-                ? `● 기기 간 공유 실패: ${share.error}`
-                : script.state === 'outdated'
-                  ? '● 기기 간 공유 꺼짐 — 아래 "코드 바꾸기"를 해 주세요'
-                  : '● 기기 간 공유 꺼짐 — 로그인하면 켜져요'}
-          </p>
-          <div className="spacer" />
-          <button className="small secondary" onClick={syncNow} disabled={share.state === 'off'}>
-            지금 맞추기
-          </button>
-        </div>
+        {share.state === 'error' && (
+          <div className="row">
+            <p className="conn no">● 기기 간 공유 실패: {share.error}</p>
+            <div className="spacer" />
+            <button className="small secondary" onClick={syncNow}>
+              다시 시도
+            </button>
+          </div>
+        )}
         <h3>처음 연결할 때</h3>
         <ol className="steps">
           <li>
