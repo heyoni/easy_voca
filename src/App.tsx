@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEVEL_COLORS, nextState, streakNote } from './colors';
 import { IconBook, IconCards, IconGear, IconPencil } from './icons';
-import { getConfig, pingScript, readSheet, SCRIPT_VERSION, setConfig, writeColors, type ColorWrite, type SheetApi } from './sheets';
+import { AuthError, getConfig, login, logout, pingScript, readSheet, SCRIPT_VERSION, setConfig, writeColors, type ColorWrite, type SheetApi } from './sheets';
 import { parseSheet } from './parse/core';
 import { storage, type Settings } from './storage';
 import type { CardSession, DaySheet, Level, Word } from './types';
@@ -35,7 +35,7 @@ export interface AppCtx {
 
 export type ShareStatus = { state: 'off' | 'ok' | 'error'; at?: number; error?: string };
 
-export type ScriptStatus = { state: 'none' | 'checking' | 'ok' | 'outdated' | 'error'; version?: number; error?: string };
+export type ScriptStatus = { state: 'none' | 'checking' | 'ok' | 'outdated' | 'error'; version?: number; hasUsers?: boolean; error?: string };
 
 export interface WordState {
   level: Level;
@@ -78,14 +78,24 @@ export default function App() {
   useEffect(() => storage.setSession(session), [session]);
 
   const setSettings = (patch: Partial<Settings>) => setSettingsState((s) => ({ ...s, ...patch }));
-  const api = useMemo(() => ({ url: settings.scriptUrl, token: settings.token }), [settings.scriptUrl, settings.token]);
+  const api = useMemo(() => ({ url: settings.scriptUrl, session: settings.session }), [settings.scriptUrl, settings.session]);
+  /** 세션이 풀리면 로그아웃 → 로그인 화면 */
+  const onAuthError = useCallback((e: unknown) => {
+    if (e instanceof AuthError) setSettingsState((s) => ({ ...s, session: '', user: '' }));
+  }, []);
 
   const words = useMemo(() => sheets.flatMap((s) => s.words), [sheets]);
   const byId = useMemo(() => new Map(words.map((w) => [w.id, w])), [words]);
 
   const loadSheet = useCallback(
     async (id: string, day?: number) => {
-      const data = await readSheet(api, id);
+      let data: Awaited<ReturnType<typeof readSheet>>;
+      try {
+        data = await readSheet(api, id);
+      } catch (e) {
+        onAuthError(e);
+        throw e;
+      }
       const prev = sheets.find((s) => s.id === id);
       const d = day ?? prev?.day ?? 0;
       if ((data.version ?? 0) < SCRIPT_VERSION) setScript({ state: 'outdated', version: data.version ?? 0 });
@@ -99,7 +109,7 @@ export default function App() {
       setSheets((ss) => [...ss.filter((s) => s.id !== id), sheet].sort((a, b) => a.day - b.day));
       return sheet;
     },
-    [api, sheets, pending],
+    [api, sheets, pending, onAuthError],
   );
 
   const setWordState = useCallback((w: Word, { level, streak }: WordState) => {
@@ -140,21 +150,22 @@ export default function App() {
         setPending((p) => p.filter((x) => !batch.includes(x)));
         setSyncError('');
       } catch (e) {
+        onAuthError(e);
         setSyncError(e instanceof Error ? e.message : String(e));
       } finally {
         syncing.current = false;
       }
     }, 800);
     return () => clearTimeout(t);
-  }, [pending, api, syncError]);
+  }, [pending, api, syncError, onAuthError]);
 
   // 연결·스크립트 버전 확인: '연결 확인' 버튼
   const checkScript = useCallback(async () => {
-    if (!api.url || !api.token) return;
+    if (!api.url) return;
     setScript({ state: 'checking' });
     try {
-      const v = await pingScript(api);
-      setScript({ state: v >= SCRIPT_VERSION ? 'ok' : 'outdated', version: v });
+      const { version: v, hasUsers } = await pingScript(api);
+      setScript({ state: v >= SCRIPT_VERSION ? 'ok' : 'outdated', version: v, hasUsers });
     } catch (e) {
       setScript({ state: 'error', error: e instanceof Error ? e.message : String(e) });
     }
@@ -169,21 +180,22 @@ export default function App() {
   });
   const pullRef = useRef<() => Promise<void>>(async () => undefined);
   useEffect(() => {
-    if (!api.url || !api.token) return;
+    if (!api.url) return;
     let cancelled = false;
     synced.current = false;
     async function pull() {
       let v = 0;
       try {
-        v = await pingScript(api);
+        const r = await pingScript(api);
+        v = r.version;
         if (cancelled) return;
-        setScript({ state: v >= SCRIPT_VERSION ? 'ok' : 'outdated', version: v });
+        setScript({ state: v >= SCRIPT_VERSION ? 'ok' : 'outdated', version: v, hasUsers: r.hasUsers });
       } catch (e) {
         if (!cancelled) setScript({ state: 'error', error: e instanceof Error ? e.message : String(e) });
         return;
       }
-      if (v < 4) {
-        setShare({ state: 'off' }); // 예전 스크립트는 공유 설정 없음
+      if (v < SCRIPT_VERSION || !api.session) {
+        setShare({ state: 'off' }); // 예전 스크립트이거나 로그인 전
         return;
       }
       try {
@@ -205,6 +217,7 @@ export default function App() {
         synced.current = true;
         if (!remote) setShareTick((n) => n + 1);
       } catch (e) {
+        onAuthError(e);
         if (!cancelled) setShare({ state: 'error', error: e instanceof Error ? e.message : String(e) });
       }
     }
@@ -224,7 +237,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-  }, [api]);
+  }, [api, onAuthError]);
 
   // 시트 목록·시작일이 바뀌면 공유 설정에 올림
   const shareKey = JSON.stringify([settings.startDate, sheets.map((s) => [s.id, s.day])]);
@@ -234,20 +247,22 @@ export default function App() {
       const cfg = { startDate: settings.startDate, sheets: sheets.map((s) => ({ id: s.id, day: s.day })), updatedAt: Date.now() };
       setConfig(api, cfg).then(
         () => setShare({ state: 'ok', at: Date.now() }),
-        (e) => setShare({ state: 'error', error: e instanceof Error ? e.message : String(e) }),
+        (e) => {
+          onAuthError(e);
+          setShare({ state: 'error', error: e instanceof Error ? e.message : String(e) });
+        },
       );
     }, 1000);
     return () => clearTimeout(t);
     // shareKey가 실제 내용 변화를 나타냄
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shareKey, shareTick, script.state, api]);
-  const scriptStatus: ScriptStatus = api.url && api.token ? script : { state: 'none' };
+  const scriptStatus: ScriptStatus = api.url ? script : { state: 'none' };
 
   const scriptOutdated = scriptStatus.state === 'outdated';
-  // 비밀번호가 없거나 틀렸으면 비밀번호 화면 (기기마다 처음 한 번)
-  const tokenRejected = scriptStatus.state === 'error' && !!scriptStatus.error?.includes('TOKEN');
-  const needsPassword = !!settings.scriptUrl && (!settings.token || tokenRejected);
-  const locked = needsPassword && tab !== 'settings';
+  // 로그인 전이면 로그인 화면 (기기마다 처음 한 번, 이후 유지)
+  const needsLogin = scriptStatus.state === 'ok' && !settings.session;
+  const locked = needsLogin && tab !== 'settings';
   const ctx: AppCtx = { settings, api, sheets, words, byId, loadSheet, mark, setWordState, scriptOutdated };
 
   return (
@@ -314,9 +329,10 @@ export default function App() {
           </div>
         )}
         {locked ? (
-          <Unlock
-            wrong={tokenRejected}
-            onSubmit={(t) => setSettings({ token: t })}
+          <Login
+            api={api}
+            create={!scriptStatus.hasUsers}
+            onLoggedIn={(sessionId, user) => setSettings({ session: sessionId, user })}
           />
         ) : tab === 'today' && (
           <TodayTab
@@ -348,33 +364,63 @@ export default function App() {
 <SheetsTab ctx={ctx} setSheets={setSheets} startDate={settings.startDate} />
         )}
         {!locked && tab === 'quiz' && <QuizTab ctx={ctx} startDate={settings.startDate} />}
-        {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} script={scriptStatus} checkScript={checkScript} share={share} syncNow={() => pullRef.current()} />}
+        {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} script={scriptStatus} checkScript={checkScript} share={share} syncNow={() => pullRef.current()}
+            onLogout={() => {
+              logout(api);
+              setSettings({ session: '', user: '' });
+              go('today');
+            }} />}
       </main>
     </div>
   );
 }
 
-/** 비밀번호(Apps Script의 TOKEN) 입력 화면 — 이 기기에 한 번만 저장 */
-function Unlock({ wrong, onSubmit }: { wrong: boolean; onSubmit: (token: string) => void }) {
-  const [value, setValue] = useState('');
+/** 아이디·비밀번호 로그인 (계정이 없으면 처음 한 번 계정 만들기) — 로그인은 이 기기에 유지 */
+function Login({ api, create, onLoggedIn }: { api: SheetApi; create: boolean; onLoggedIn: (session: string, user: string) => void }) {
+  const [id, setId] = useState('');
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit() {
+    setError('');
+    if (create && pw !== pw2) return setError('비밀번호가 서로 달라요.');
+    setBusy(true);
+    try {
+      const r = await login(api, id.trim(), pw, create);
+      onLoggedIn(r.session, r.user);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="unlock">
       <div className="empty-mark">V</div>
-      <h2>비밀번호를 입력해 주세요</h2>
-      <p className="muted">Apps Script 코드의 TOKEN에 적은 비밀번호예요. 이 기기에 한 번만 입력하면 돼요.</p>
+      <h2>{create ? '계정 만들기' : '로그인'}</h2>
+      <p className="muted">
+        {create ? '처음 한 번만 만들면 돼요. 다른 기기에서는 이 아이디로 로그인해요.' : '한 번 로그인하면 이 기기에서는 계속 유지돼요.'}
+      </p>
       <form
-        className="row"
+        className="login-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (value.trim()) onSubmit(value.trim());
+          if (!busy) submit();
         }}
       >
-        <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="비밀번호" autoComplete="current-password" autoFocus aria-label="비밀번호" />
-        <button className="primary" disabled={!value.trim()}>
-          확인
+        <input value={id} onChange={(e) => setId(e.target.value)} placeholder="아이디" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-label="아이디" />
+        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="비밀번호" autoComplete={create ? 'new-password' : 'current-password'} aria-label="비밀번호" />
+        {create && (
+          <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="비밀번호 확인" autoComplete="new-password" aria-label="비밀번호 확인" />
+        )}
+        <button className="primary big" disabled={busy || !id.trim() || !pw}>
+          {busy ? '확인 중…' : create ? '계정 만들고 시작' : '로그인'}
         </button>
       </form>
-      {wrong && <p className="error">비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>}
+      {error && <p className="error">{error}</p>}
     </section>
   );
 }

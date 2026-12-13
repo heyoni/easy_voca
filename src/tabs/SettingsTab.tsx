@@ -12,6 +12,7 @@ interface Props {
   checkScript: () => void;
   share: ShareStatus;
   syncNow: () => void;
+  onLogout: () => void;
 }
 
 function StatusLine({ script }: { script: ScriptStatus }) {
@@ -33,9 +34,8 @@ function StatusLine({ script }: { script: ScriptStatus }) {
   }
 }
 
-export default function SettingsTab({ settings, setSettings, script, checkScript, share, syncNow }: Props) {
+export default function SettingsTab({ settings, setSettings, script, checkScript, share, syncNow, onLogout }: Props) {
   const [url, setUrl] = useState(settings.scriptUrl);
-  const [token, setToken] = useState(settings.token);
   const [saved, setSaved] = useState('');
   const [copied, setCopied] = useState(false);
   const [theme, setTheme] = useState(storage.getTheme);
@@ -58,6 +58,21 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
 
   return (
     <section className="stack">
+      {settings.session && (
+        <div className="card">
+          <h2>계정</h2>
+          <div className="row">
+            <span>
+              <b>{settings.user || '로그인됨'}</b> <span className="muted">으로 로그인되어 있어요</span>
+            </span>
+            <div className="spacer" />
+            <button className="small secondary" onClick={() => confirm('이 기기에서 로그아웃할까요?') && onLogout()}>
+              로그아웃
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <h2>구글 시트 연결</h2>
         <div className="row">
@@ -73,7 +88,9 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
               ? `● 기기 간 공유 켜짐${share.at ? ` (${new Date(share.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 맞춤)` : ''}`
               : share.state === 'error'
                 ? `● 기기 간 공유 실패: ${share.error}`
-                : '● 기기 간 공유 꺼짐 — 스크립트 버전 4가 필요해요 (아래 "코드 바꾸기")'}
+                : script.state === 'outdated'
+                  ? '● 기기 간 공유 꺼짐 — 아래 "코드 바꾸기"를 해 주세요'
+                  : '● 기기 간 공유 꺼짐 — 로그인하면 켜져요'}
           </p>
           <div className="spacer" />
           <button className="small secondary" onClick={syncNow} disabled={share.state === 'off'}>
@@ -89,7 +106,7 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
             에서 새 프로젝트를 만들어요.
           </li>
           <li>
-            아래 코드를 복사해서 전부 붙여넣고, 맨 위의 <code>TOKEN</code>을 나만 아는 비밀번호로 바꾼 뒤 저장해요.
+            아래 코드를 복사해서 전부 붙여넣고 <b>저장(💾)</b>해요.
             <div className="actions">
               <button className="small secondary" onClick={copyCode}>
                 {copied ? '복사했어요' : '코드 복사'}
@@ -100,12 +117,12 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
             <b>배포 → 새 배포</b> → 유형 <b>웹 앱</b>, 실행: <b>나</b>, 액세스: <b>모든 사용자</b> → 배포 (처음엔 권한 허용 창이
             떠요)
           </li>
-          <li>나온 웹 앱 URL과 비밀번호를 아래에 넣어요.</li>
+          <li>나온 웹 앱 URL을 아래에 넣고 저장해요. 그다음 앱에서 아이디·비밀번호로 계정을 만들어요.</li>
         </ol>
         <h3>코드 바꾸기 (예전 코드라고 나올 때)</h3>
         <ol className="steps">
           <li>
-            위 <b>코드 복사</b> → Apps Script에 <b>전부 덮어쓰기</b> → 맨 위 <code>TOKEN</code>을 원래 비밀번호로 다시 바꾸기
+            위 <b>코드 복사</b> → Apps Script에 <b>전부 덮어쓰기</b>
           </li>
           <li>
             <b>저장(💾)</b> 꼭 누르기
@@ -124,15 +141,11 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
           <span>웹 앱 URL</span>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" spellCheck={false} />
         </label>
-        <label className="field">
-          <span>비밀번호 (TOKEN)</span>
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
-        </label>
         <div className="actions">
           <button
             className="primary"
             onClick={() => {
-              setSettings({ scriptUrl: url.trim(), token: token.trim() });
+              setSettings({ scriptUrl: url.trim() });
               setSaved('sheet');
             }}
           >
@@ -140,7 +153,7 @@ export default function SettingsTab({ settings, setSettings, script, checkScript
           </button>
           {saved === 'sheet' && <span className="muted">저장했어요.</span>}
         </div>
-        <p className="muted small-text">이 URL과 비밀번호를 아는 사람은 내 시트를 읽고 색을 바꿀 수 있어요. 다른 사람과 공유하지 마세요.</p>
+        <p className="muted small-text">URL만으로는 아무것도 할 수 없고, 아이디·비밀번호로 로그인해야 시트에 접근할 수 있어요.</p>
       </div>
 
       <div className="card">

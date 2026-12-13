@@ -254,6 +254,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; min-
 .unlock h2 { margin: 8px 0 0; }
 .unlock p { margin: 0; }
 .unlock form { width: 100%; }
+.login-form { display: flex; flex-direction: column; gap: 10px; }
+.login-form input { width: 100%; }
 .empty-mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--accent); color: #fff; font-size: 1.8rem; font-weight: 800; box-shadow: var(--shadow-lg); }
 .conn { margin: 0; font-weight: 600; color: var(--muted); }
 .conn.ok { color: var(--ok); }
