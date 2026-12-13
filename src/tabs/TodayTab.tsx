@@ -79,9 +79,10 @@ function Plan({
     } finally {
       setLoading(false);
     }
-    const newIds = targets.filter((r) => r.kind === 'new').flatMap((r) => (fresh.get(r.day) ?? r.words).map((w) => w.id));
-    const reviewIds = targets.filter((r) => r.kind === 'review').flatMap((r) => (fresh.get(r.day) ?? r.words).map((w) => w.id));
-    const ids = [...shuffle(newIds), ...shuffle(reviewIds)]; // 새 단어 먼저, 그다음 복습
+    // 오래된 Day부터 하나씩 (복습 → 마지막에 오늘 새 단어). 섞는 건 Day 안에서만
+    const ids = [...targets]
+      .sort((a, b) => a.day - b.day)
+      .flatMap((r) => shuffle((fresh.get(r.day) ?? r.words).map((w) => w.id)));
     if (ids.length === 0) {
       setError('넘길 단어가 없어요.');
       return;
