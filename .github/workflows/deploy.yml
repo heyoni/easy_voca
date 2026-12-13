@@ -22,14 +22,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
         env:
-          # 저장소 Settings → Secrets and variables → Actions → Variables 에 등록
+          # 저장소 Settings → Secrets and variables → Actions 의 Variables 또는 Secrets 에 등록
           # 비밀번호(TOKEN)는 절대 넣지 않음 — 기기마다 앱에서 한 번 입력
-          VITE_SCRIPT_URL: ${{ vars.VITE_SCRIPT_URL }}
+          VITE_SCRIPT_URL: ${{ vars.VITE_SCRIPT_URL || secrets.VITE_SCRIPT_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

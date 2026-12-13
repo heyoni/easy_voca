@@ -101,7 +101,7 @@ npm run dev:mobile
 
 - 주소: **https://heyoni.github.io/easy_voca/**
 - **처음 한 번만** Apps Script 웹 앱 URL을 저장소 변수로 등록합니다.
-  - GitHub 저장소 → **Settings → Secrets and variables → Actions → Variables 탭 → New repository variable**
+  - GitHub 저장소 → **Settings → Secrets and variables → Actions → Variables 탭(또는 Secrets 탭) → New repository variable**
   - Name: `VITE_SCRIPT_URL`, Value: 웹 앱 URL(`https://script.google.com/macros/s/…/exec`)
   - 또는 터미널에서 `gh variable set VITE_SCRIPT_URL`을 실행합니다.
   - 등록 후 **Actions 탭 → Deploy to GitHub Pages → Run workflow**로 다시 배포합니다.
