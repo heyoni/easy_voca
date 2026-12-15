@@ -4,7 +4,7 @@ import { IconBook, IconCards, IconGear, IconPencil } from './icons';
 import { AuthError, getConfig, login, logout, pingScript, readSheet, SCRIPT_VERSION, setConfig, writeColors, type ColorWrite, type SheetApi } from './sheets';
 import { parseSheet } from './parse/core';
 import { storage, type Settings } from './storage';
-import type { CardSession, DaySheet, Level, Word } from './types';
+import type { CardSession, DaySheet, Level, Progress, Stage, Word } from './types';
 import { currentView, pushNav, type NavState, type Tab } from './nav';
 import TodayTab from './tabs/TodayTab';
 import SheetsTab from './tabs/SheetsTab';
@@ -31,6 +31,9 @@ export interface AppCtx {
   setWordState: (w: Word, st: WordState) => void;
   /** 시트 스크립트가 예전 코드인지 */
   scriptOutdated: boolean;
+  progress: Progress;
+  /** Day 하나를 끝까지 넘김 → 복습 횟수 기록 */
+  completeStage: (stage: Stage) => void;
 }
 
 export type ShareStatus = { state: 'off' | 'ok' | 'error'; at?: number; error?: string };
@@ -40,6 +43,15 @@ export type ScriptStatus = { state: 'none' | 'checking' | 'ok' | 'outdated' | 'e
 export interface WordState {
   level: Level;
   streak: number;
+}
+
+/** 두 기기의 기록 합치기: 더 많이 한 쪽을 남김 */
+function mergeProgress(a: Progress, b: Progress): Progress {
+  const out = { ...a };
+  for (const [id, r] of Object.entries(b)) {
+    out[id] = { learned: r.learned || !!a[id]?.learned, reviews: Math.max(r.reviews, a[id]?.reviews ?? 0) };
+  }
+  return out;
 }
 
 export default function App() {
@@ -73,7 +85,9 @@ export default function App() {
   }
 
   useEffect(() => storage.setSettings(settings), [settings]);
+  const [progress, setProgress] = useState<Progress>(storage.getProgress);
   useEffect(() => storage.setSheets(sheets), [sheets]);
+  useEffect(() => storage.setProgress(progress), [progress]);
   useEffect(() => storage.setPending(pending), [pending]);
   useEffect(() => storage.setSession(session), [session]);
 
@@ -202,6 +216,7 @@ export default function App() {
         const remote = await getConfig(api);
         if (cancelled) return;
         if (remote) {
+          setProgress((p) => mergeProgress(p, remote.progress ?? {}));
           setSettingsState((s) => (s.startDate === remote.startDate ? s : { ...s, startDate: remote.startDate }));
           const ids = new Set(remote.sheets.map((x) => x.id));
           setSheets((ss) => ss.filter((s) => ids.has(s.id)));
@@ -240,11 +255,11 @@ export default function App() {
   }, [api, onAuthError]);
 
   // 시트 목록·시작일이 바뀌면 공유 설정에 올림
-  const shareKey = JSON.stringify([settings.startDate, sheets.map((s) => [s.id, s.day])]);
+  const shareKey = JSON.stringify([settings.startDate, sheets.map((s) => [s.id, s.day]), progress]);
   useEffect(() => {
     if (!synced.current || script.state !== 'ok') return;
     const t = setTimeout(() => {
-      const cfg = { startDate: settings.startDate, sheets: sheets.map((s) => ({ id: s.id, day: s.day })), updatedAt: Date.now() };
+      const cfg = { startDate: settings.startDate, sheets: sheets.map((s) => ({ id: s.id, day: s.day })), progress, updatedAt: Date.now() };
       setConfig(api, cfg).then(
         () => setShare({ state: 'ok', at: Date.now() }),
         (e) => {
@@ -263,7 +278,16 @@ export default function App() {
   // 로그인 전이면 로그인 화면 (기기마다 처음 한 번, 이후 유지)
   const needsLogin = scriptStatus.state === 'ok' && !settings.session;
   const locked = needsLogin && tab !== 'settings';
-  const ctx: AppCtx = { settings, api, sheets, words, byId, loadSheet, mark, setWordState, scriptOutdated };
+  function completeStage(stage: Stage) {
+    const id = sheets.find((s) => s.day === stage.day)?.id;
+    if (!id) return;
+    setProgress((p) => {
+      const cur = p[id] ?? { learned: false, reviews: 0 };
+      const isReview = stage.kind === 'review' || cur.learned;
+      return { ...p, [id]: { learned: true, reviews: cur.reviews + (isReview ? 1 : 0) } };
+    });
+  }
+  const ctx: AppCtx = { settings, api, sheets, words, byId, loadSheet, mark, setWordState, scriptOutdated, progress, completeStage };
 
   return (
     <div className={`app tab-${tab}${tab === 'today' && !planView && session && session.index < session.ids.length ? ' running' : ''}`}>

@@ -1,6 +1,6 @@
 // 브라우저 localStorage 저장 (이 기기/브라우저에만 남음)
 import type { ColorWrite } from './sheets';
-import type { CardSession, DaySheet } from './types';
+import type { CardSession, DaySheet, Progress } from './types';
 import { todayStr } from './schedule';
 
 const P = 'easy_voca.';
@@ -53,9 +53,16 @@ export const storage = {
   setSettings: (s: Settings) => write('settings', s),
   getSheets: () => read<DaySheet[]>('sheets', []),
   setSheets: (s: DaySheet[]) => write('sheets', s),
+  getProgress: () => read<Progress>('progress', {}),
+  setProgress: (p: Progress) => write('progress', p),
   getPending: () => read<ColorWrite[]>('pending', []),
   setPending: (p: ColorWrite[]) => write('pending', p),
-  getSession: () => read<CardSession | null>('session2', null),
+  getSession: () => {
+    const s = read<CardSession | null>('session2', null);
+    // 예전 버전에서 여러 Day를 섞어 만든 카드는 버림 (지금은 Day 하나씩만 함)
+    const mixed = !!s && !s.practice && new Set(s.ids.map((id) => id.split(':')[0])).size > 1;
+    return mixed ? null : s;
+  },
   setSession: (s: CardSession | null) => write('session2', s),
   getTheme: (): 'light' | 'dark' => (read<string>('theme', 'light') === 'dark' ? 'dark' : 'light'),
   setTheme: (t: 'light' | 'dark') => write('theme', t),

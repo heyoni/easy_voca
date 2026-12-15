@@ -3,7 +3,7 @@ import type { AppCtx } from '../App';
 import { LEVEL_COLORS, LEVEL_LABEL, REQUIRED_STREAK } from '../colors';
 import { IconCheck, IconChevron, IconUndo, IconX } from '../icons';
 import { dateOfDay, dayNumber, formatDate, reviewDays } from '../schedule';
-import { meaningOf, type CardSession, type Level, type Word } from '../types';
+import { meaningOf, type CardSession, type Level, type Stage, type Word } from '../types';
 import { shuffle } from '../util';
 
 interface Props {
@@ -36,6 +36,33 @@ export default function TodayTab({ ctx, startDate, session, setSession, startSes
   );
 }
 
+// ---------- Day 하나씩 진행 ----------
+
+const stageTitle = (s: Stage) => `day${s.day} ${s.kind === 'new' ? '새 단어' : '복습'}`;
+
+/** 새 단어는 전부, 복습은 색칠된(모르는) 단어만 */
+const pickWords = (words: Word[], kind: Stage['kind']) => (kind === 'new' ? words : words.filter((w) => w.level > 0));
+
+const stageWords = (ctx: AppCtx, s: Stage) => pickWords(ctx.sheets.find((x) => x.day === s.day)?.words ?? [], s.kind);
+
+/** 첫 Day의 카드를 만들고 나머지는 next에 남김. 넘길 단어가 없는 Day는 건너뜀 */
+async function makeSession(ctx: AppCtx, stages: Stage[]): Promise<CardSession | null> {
+  for (let i = 0; i < stages.length; i++) {
+    const stage = stages[i];
+    const sheet = ctx.sheets.find((x) => x.day === stage.day);
+    if (!sheet) continue;
+    // 시트에서 직접 칠한 색까지 반영하려고 다시 읽음. 실패하면 저장된 내용으로
+    const words = await ctx.loadSheet(sheet.id, stage.day).then(
+      (fresh) => fresh.words,
+      () => sheet.words,
+    );
+    const ids = shuffle(pickWords(words, stage.kind).map((w) => w.id));
+    if (ids.length === 0) continue;
+    return { title: stageTitle(stage), ids, index: 0, known: [], unknown: [], history: [], practice: false, stage, next: stages.slice(i + 1) };
+  }
+  return null;
+}
+
 // ---------- 오늘의 누적복습 계획 ----------
 
 function Plan({
@@ -47,47 +74,27 @@ function Plan({
   resume,
 }: Pick<Props, 'ctx' | 'startDate' | 'startSession' | 'goSheets' | 'resume'> & { paused: CardSession | null }) {
   const today = dayNumber(startDate);
-  const [viewDay, setViewDay] = useState(Math.max(1, today));
+  const [picked, setPicked] = useState<number | null>(null); // ‹ ›로 고른 DAY. 안 골랐으면 항상 오늘
+  const viewDay = picked ?? Math.max(1, today);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const sheetOf = (d: number) => ctx.sheets.find((s) => s.day === d);
-  const rows = [
+  // 하는 순서대로: 오래된 Day 복습부터, 오늘 새 단어는 마지막
+  const stages: Stage[] = [
+    ...reviewDays(viewDay).map((day) => ({ day, kind: 'review' as const })),
     { day: viewDay, kind: 'new' as const },
-    ...reviewDays(viewDay).map((d) => ({ day: d, kind: 'review' as const })),
-  ].map((r) => {
-    const sheet = sheetOf(r.day);
-    const words = sheet ? (r.kind === 'new' ? sheet.words : sheet.words.filter((w) => w.level > 0)) : [];
-    return { ...r, sheet, words };
-  });
+  ].sort((a, b) => a.day - b.day);
+  const rows = stages.map((r) => ({ ...r, sheet: ctx.sheets.find((x) => x.day === r.day), words: stageWords(ctx, r) }));
   const total = rows.reduce((n, r) => n + r.words.length, 0);
 
-  async function start(targets: typeof rows, title: string) {
+  async function start(targets: Stage[]) {
     if (paused && !confirm(`하던 "${paused.title}" (${paused.index}/${paused.ids.length})을 그만두고 새로 시작할까요?`)) return;
     setLoading(true);
     setError('');
-    // 시트에서 직접 칠한 색까지 반영하려고 시작 전에 다시 읽음
-    const fresh = new Map<number, Word[]>();
-    try {
-      for (const r of targets) {
-        if (!r.sheet) continue;
-        const s = await ctx.loadSheet(r.sheet.id, r.day);
-        fresh.set(r.day, r.kind === 'new' ? s.words : s.words.filter((w) => w.level > 0));
-      }
-    } catch (e) {
-      setError(`시트를 새로 읽지 못해서 저장된 내용으로 시작해요. (${e instanceof Error ? e.message : e})`);
-    } finally {
-      setLoading(false);
-    }
-    // 오래된 Day부터 하나씩 (복습 → 마지막에 오늘 새 단어). 섞는 건 Day 안에서만
-    const ids = [...targets]
-      .sort((a, b) => a.day - b.day)
-      .flatMap((r) => shuffle((fresh.get(r.day) ?? r.words).map((w) => w.id)));
-    if (ids.length === 0) {
-      setError('넘길 단어가 없어요.');
-      return;
-    }
-    startSession({ title, ids, index: 0, known: [], unknown: [], history: [], practice: false });
+    const next = await makeSession(ctx, targets);
+    setLoading(false);
+    if (next) startSession(next);
+    else setError('넘길 단어가 없어요.');
   }
 
   return (
@@ -106,7 +113,7 @@ function Plan({
         </button>
       )}
       <div className="day-head">
-        <button className="round-btn prev" aria-label="이전 DAY" onClick={() => setViewDay((d) => Math.max(1, d - 1))} disabled={viewDay <= 1}>
+        <button className="round-btn prev" aria-label="이전 DAY" onClick={() => setPicked(Math.max(1, viewDay - 1))} disabled={viewDay <= 1}>
           <IconChevron size={18} />
         </button>
         <div className="day-title">
@@ -114,12 +121,12 @@ function Plan({
           <h2>DAY {viewDay}</h2>
           <span className="muted">{formatDate(dateOfDay(startDate, viewDay))}</span>
         </div>
-        <button className="round-btn" aria-label="다음 DAY" onClick={() => setViewDay((d) => d + 1)}>
+        <button className="round-btn" aria-label="다음 DAY" onClick={() => setPicked(viewDay + 1)}>
           <IconChevron size={18} />
         </button>
       </div>
       {viewDay !== today && today >= 1 && (
-        <button className="link center-link" onClick={() => setViewDay(today)}>
+        <button className="link center-link" onClick={() => setPicked(null)}>
           오늘(DAY {today})로 돌아가기
         </button>
       )}
@@ -130,7 +137,7 @@ function Plan({
             key={`${r.kind}-${r.day}`}
             className="plan-row"
             disabled={loading || r.words.length === 0}
-            onClick={() => start([r], r.kind === 'new' ? `day${r.day} 새 단어` : `day${r.day} 복습`)}
+            onClick={() => start([{ day: r.day, kind: r.kind }])}
           >
             <span className={r.kind === 'new' ? 'plan-kind new' : 'plan-kind'}>{r.kind === 'new' ? '새 단어' : '복습'}</span>
             <span className="plan-text">
@@ -143,6 +150,7 @@ function Plan({
                     : r.words.length
                       ? `모르는 단어 ${r.words.length}개`
                       : '모르는 단어 없음 🎉'}
+                {r.sheet && ` · 복습 ${ctx.progress[r.sheet.id]?.reviews ?? 0}회`}
               </span>
             </span>
             {r.sheet && r.kind === 'review' && <LevelDots words={r.words} />}
@@ -166,7 +174,7 @@ function Plan({
       {paused ? (
         loading && <p className="status">시트 불러오는 중…</p>
       ) : (
-        <button className="primary big" disabled={loading || total === 0} onClick={() => start(rows, `DAY ${viewDay}`)}>
+        <button className="primary big" disabled={loading || total === 0} onClick={() => start(stages)}>
           {loading ? '시트 불러오는 중…' : `DAY ${viewDay} 시작 · ${total}개`}
         </button>
       )}
@@ -196,6 +204,17 @@ function Result({ ctx, session, startSession, endSession }: { ctx: AppCtx; sessi
   const unknownWords = session.unknown.map((id) => ctx.byId.get(id)).filter((w): w is Word => !!w);
   const total = session.known.length + session.unknown.length;
   const pct = total ? Math.round((session.known.length / total) * 100) : 0;
+  const [loading, setLoading] = useState(false);
+  const upcoming = session.next?.find((st) => stageWords(ctx, st).length > 0);
+
+  async function goNext() {
+    setLoading(true);
+    const next = await makeSession(ctx, session.next ?? []);
+    setLoading(false);
+    if (next) startSession(next);
+    else endSession();
+  }
+
   return (
     <section className="home">
       <div className="result-hero">
@@ -235,9 +254,14 @@ function Result({ ctx, session, startSession, endSession }: { ctx: AppCtx; sessi
         </div>
       )}
       <div className="bottom-actions">
+        {upcoming && (
+          <button className="primary big" disabled={loading} onClick={goNext}>
+            {loading ? '시트 불러오는 중…' : `다음: ${stageTitle(upcoming)} 시작 · ${stageWords(ctx, upcoming).length}개`}
+          </button>
+        )}
         {unknownWords.length > 0 && (
           <button
-            className="primary big"
+            className={upcoming ? 'secondary big' : 'primary big'}
             onClick={() =>
               startSession({
                 title: '모르는 단어 연습',
@@ -247,6 +271,7 @@ function Result({ ctx, session, startSession, endSession }: { ctx: AppCtx; sessi
                 unknown: [],
                 history: [],
                 practice: true,
+                next: session.next,
               })
             }
           >
@@ -288,6 +313,7 @@ function CardRunner({
     (known: boolean) => {
       if (!word) return;
       const prev = session.practice ? { level: word.level, streak: word.streak ?? 0 } : ctx.mark(word, known);
+      if (session.stage && !session.practice && session.index + 1 === session.ids.length) ctx.completeStage(session.stage);
       setSession({
         ...session,
         index: session.index + 1,

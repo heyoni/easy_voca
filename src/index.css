@@ -146,6 +146,8 @@ kbd:first-child { margin-left: 0; }
 .mini-list li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--border); }
 .mini-list li:first-child { border-top: none; padding-top: 4px; }
 .mini-list span { color: var(--text-2); font-size: 0.93rem; }
+/* 결과 화면: 긴 단어 목록보다 버튼을 먼저 */
+.result-hero ~ .panel { order: 1; }
 .bottom-actions { display: flex; flex-direction: column; gap: 8px; }
 button.secondary.big { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 

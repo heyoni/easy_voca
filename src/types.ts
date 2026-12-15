@@ -25,6 +25,12 @@ export interface DaySheet {
 
 export type QuizMode = 'written' | 'choice';
 
+/** 한 번에 하는 단위: Day 하나의 새 단어 또는 복습 */
+export interface Stage {
+  day: number;
+  kind: 'new' | 'review';
+}
+
 /** 카드 넘기기 진행 상황 (새로고침해도 이어서 하도록 저장) */
 export interface CardSession {
   title: string;
@@ -34,7 +40,12 @@ export interface CardSession {
   unknown: string[];
   history: { id: string; known: boolean; prevLevel: Level; prevStreak: number }[];
   practice: boolean; // 연습 모드: 시트 색을 바꾸지 않음
+  stage?: Stage; // 지금 하는 Day (끝까지 넘기면 복습 횟수에 셈)
+  next?: Stage[]; // 이 Day가 끝나면 이어서 할 Day들
 }
+
+/** Day 시트별 진행 기록 (시트 ID → 기록). 새 단어를 처음 끝낸 건 '학습', 그다음부터 복습으로 셈 */
+export type Progress = Record<string, { learned: boolean; reviews: number }>;
 
 export function meaningOf(w: Word): string {
   return w.fileMeaning || '';

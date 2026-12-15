@@ -1,5 +1,5 @@
 // Apps Script 웹 앱을 통해 구글 스프레드시트 읽기/색칠
-import type { Level } from './types';
+import type { Level, Progress } from './types';
 export interface SheetApi {
   url: string;
   session: string; // 로그인하면 받는 세션 (기기에 저장)
@@ -76,6 +76,7 @@ export function logout(api: SheetApi) {
 export interface SharedConfig {
   startDate: string;
   sheets: { id: string; day: number }[];
+  progress?: Progress; // Day별 복습 횟수
   updatedAt: number;
 }
 
