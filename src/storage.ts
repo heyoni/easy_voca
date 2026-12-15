@@ -1,6 +1,7 @@
 // 브라우저 localStorage 저장 (이 기기/브라우저에만 남음)
 import type { ColorWrite } from './sheets';
 import type { CardSession, DaySheet, Progress } from './types';
+import { clean } from './parse/core';
 import { todayStr } from './schedule';
 
 const P = 'easy_voca.';
@@ -51,7 +52,9 @@ export const storage = {
     }
   },
   setSettings: (s: Settings) => write('settings', s),
-  getSheets: () => read<DaySheet[]>('sheets', []),
+  // 예전 버전이 앞 번호를 빼고 저장한 단어도 시트에 적힌 그대로 되돌림
+  getSheets: () =>
+    read<DaySheet[]>('sheets', []).map((s) => ({ ...s, words: s.words.map((w) => ({ ...w, term: clean(w.raw) })) })),
   setSheets: (s: DaySheet[]) => write('sheets', s),
   getProgress: () => read<Progress>('progress', {}),
   setProgress: (p: Progress) => write('progress', p),

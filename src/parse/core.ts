@@ -14,11 +14,6 @@ export function clean(s: unknown): string {
   return String(s ?? '').replace(/\s+/g, ' ').trim();
 }
 
-/** 앞 번호 제거: "3. be required to" → "be required to", "(2) recruit" → "recruit" */
-export function cleanTerm(s: string): string {
-  return clean(s).replace(/^\(?\d+[.)]\s*/, '').trim();
-}
-
 export function termKey(term: string): string {
   return term.toLowerCase().replace(/\s+/g, ' ').trim();
 }
@@ -55,7 +50,7 @@ export function parseSheet(values: string[][], backgrounds: string[][], notes: s
   const words: Word[] = [];
   rows.forEach((r, i) => {
     const raw = values[i]?.[termCol] ?? '';
-    const term = cleanTerm(raw);
+    const term = clean(raw); // 번호 등도 빼지 않고 시트에 적힌 그대로
     if (!isTermLike(term)) return;
     if (i === 0 && HEADER.test(term)) return;
     const meaning = meaningCol >= 0 ? r[meaningCol] : '';
